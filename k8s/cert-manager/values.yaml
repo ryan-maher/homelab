@@ -1,0 +1,7 @@
+crds:
+  enabled: true
+# Check that TXT records are published using public DNS servers,
+# not the cluster's or Pi-hole's cached answers
+extraArgs:
+  - --dns01-recursive-nameservers-only
+  - --dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53

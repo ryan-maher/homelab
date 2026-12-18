@@ -1,0 +1,13 @@
+deployment:
+  replicas: 2              # one copy can be lost without losing web access
+service:
+  annotations:
+    metallb.io/loadBalancerIPs: 192.168.0.60
+ports:
+  web:
+    http:
+      redirections:        # send all plain HTTP to HTTPS
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true

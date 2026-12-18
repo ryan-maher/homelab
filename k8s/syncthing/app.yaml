@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: syncthing
+  namespace: syncthing
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # never two copies on the same volume
+  selector:
+    matchLabels: {app: syncthing}
+  template:
+    metadata:
+      labels: {app: syncthing}
+    spec:
+      securityContext:
+        fsGroup: 911
+      containers:
+      - name: syncthing
+        image: lscr.io/linuxserver/syncthing@sha256:5909827c8830dea5fd0b6c7fbed9139861bc9618516e12d7c8270a2c597fdb86  # Syncthing vX.Y.Z
+        env:
+        - {name: PUID, value: "911"}
+        - {name: PGID, value: "911"}
+        - {name: TZ, value: America/Chicago}
+        ports:
+        - {name: gui, containerPort: 8384, protocol: TCP}
+        - {name: sync-tcp, containerPort: 22000, protocol: TCP}
+        - {name: sync-quic, containerPort: 22000, protocol: UDP}
+        readinessProbe:
+          httpGet: {path: /rest/noauth/health, port: 8384}
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        resources:
+          requests: {cpu: 250m, memory: 512Mi}
+          limits: {memory: 2Gi}
+        volumeMounts:
+        - {name: config, mountPath: /config}
+        - {name: data, mountPath: /sync-files}
+      volumes:
+      - name: config
+        persistentVolumeClaim: {claimName: syncthing-config}
+      - name: data
+        persistentVolumeClaim: {claimName: syncthing-data}
+---
+# Web interface, inside the cluster only (reached through Traefik)
+apiVersion: v1
+kind: Service
+metadata:
+  name: syncthing-gui
+  namespace: syncthing
+spec:
+  selector: {app: syncthing}
+  ports:
+  - {name: http, port: 8384, targetPort: 8384}
+---
+# Sync traffic from your devices, on its own LAN address
+apiVersion: v1
+kind: Service
+metadata:
+  name: syncthing-sync
+  namespace: syncthing
+  annotations:
+    metallb.io/loadBalancerIPs: 192.168.0.61
+spec:
+  type: LoadBalancer
+  selector: {app: syncthing}
+  ports:
+  - {name: sync-tcp, port: 22000, targetPort: 22000, protocol: TCP}
+  - {name: sync-quic, port: 22000, targetPort: 22000, protocol: UDP}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: syncthing
+  namespace: syncthing
+spec:
+  ingressClassName: traefik
+  tls:
+  - hosts: [syncthing.home.ryanmaher.dev]
+  rules:
+  - host: syncthing.home.ryanmaher.dev
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: syncthing-gui
+            port: {number: 8384}

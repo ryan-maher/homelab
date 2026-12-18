@@ -1,0 +1,7 @@
+[Unit]
+Description=etcd snapshot backup
+After=kubelet.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/etcd-backup.sh

@@ -27,7 +27,7 @@ spec:
     spec:
       containers:
       - name: homarr
-        image: ghcr.io/homarr-labs/homarr:v2
+        image: ghcr.io/homarr-labs/homarr:v2@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc
         env:
         - name: SECRET_ENCRYPTION_KEY
           valueFrom:

@@ -17,7 +17,7 @@ spec:
         fsGroup: 911
       containers:
       - name: syncthing
-        image: lscr.io/linuxserver/syncthing@sha256:5909827c8830dea5fd0b6c7fbed9139861bc9618516e12d7c8270a2c597fdb86  # Syncthing vX.Y.Z
+        image: lscr.io/linuxserver/syncthing@sha256:5909827c8830dea5fd0b6c7fbed9139861bc9618516e12d7c8270a2c597fdb86  # Syncthing v2.2.0
         env:
         - {name: PUID, value: "911"}
         - {name: PGID, value: "911"}

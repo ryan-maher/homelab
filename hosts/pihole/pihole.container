@@ -1,0 +1,19 @@
+[Unit]
+Description=Pi-hole DNS ad blocker
+
+[Container]
+ContainerName=pihole
+Image=docker.io/pihole/pihole@sha256:52762e1620160b1e8cb3e12c585d0d0b0df901395c2bad6b514db379e526a9fb
+PublishPort=53:53/tcp
+PublishPort=53:53/udp
+PublishPort=8081:80/tcp
+Environment=TZ=America/Chicago
+Environment=FTLCONF_dns_listeningMode=ALL
+EnvironmentFile=/srv/pihole/pihole.env
+Volume=/srv/pihole/etc-pihole:/etc/pihole:Z
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

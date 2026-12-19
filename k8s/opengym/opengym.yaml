@@ -1,0 +1,138 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opengym
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opengym-data
+  namespace: opengym
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opengym
+  namespace: opengym
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: opengym
+  template:
+    metadata:
+      labels:
+        app: opengym
+    spec:
+      containers:
+        - name: api
+          image: ghcr.io/duartesantos8/opengym-api:1.4.7
+          env:
+            - name: PORT
+              value: "3000"
+            - name: DATA_DIR
+              value: /data
+            - name: RP_ID
+              value: gym.home.ryanmaher.dev
+            - name: ORIGIN
+              value: https://gym.home.ryanmaher.dev
+            - name: FIRST_USER_ADMIN
+              value: "1"
+            - name: ALLOW_GUEST
+              value: "0"
+            # Turn on AFTER creating your own profile (remove the "# " from the next two lines):
+            - name: INVITE_ONLY
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 30
+          resources:
+            requests:
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+        - name: web
+          image: ghcr.io/duartesantos8/opengym-web:1.4.7
+          env:
+            - name: NGINX_PORT
+              value: "8080"
+            - name: BACKEND
+              value: 127.0.0.1
+            - name: PORT
+              value: "3000"
+          ports:
+            - name: web
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: web
+          livenessProbe:
+            httpGet:
+              path: /
+              port: web
+            initialDelaySeconds: 30
+          resources:
+            requests:
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: opengym-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opengym
+  namespace: opengym
+spec:
+  selector:
+    app: opengym
+  ports:
+    - name: web
+      port: 80
+      targetPort: web
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: opengym
+  namespace: opengym
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - gym.home.ryanmaher.dev
+  rules:
+    - host: gym.home.ryanmaher.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: opengym
+                port:
+                  name: web

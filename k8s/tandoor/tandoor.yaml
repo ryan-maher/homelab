@@ -1,0 +1,208 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tandoor
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tandoor-db
+  namespace: tandoor
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tandoor-media
+  namespace: tandoor
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tandoor-db
+  namespace: tandoor
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tandoor-db
+  template:
+    metadata:
+      labels:
+        app: tandoor-db
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+          env:
+            - name: POSTGRES_DB
+              value: djangodb
+            - name: POSTGRES_USER
+              value: djangouser
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tandoor-secrets
+                  key: postgres-password
+            # subfolder: the volume's root has lost+found, which initdb refuses
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "djangouser", "-d", "djangodb"]
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: tandoor-db
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tandoor-db
+  namespace: tandoor
+spec:
+  selector:
+    app: tandoor-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tandoor
+  namespace: tandoor
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tandoor
+  template:
+    metadata:
+      labels:
+        app: tandoor
+    spec:
+      enableServiceLinks: false   # a Service named "tandoor" would inject TANDOOR_PORT=tcp://..., which breaks Tandoor's nginx
+      containers:
+        - name: tandoor
+          image: docker.io/vabene1111/recipes:2.7.10@sha256:474a7e8e8421f146b4041370ae848b203bbd652b7a238a876d7daee69a32477c
+          env:
+            - name: TANDOOR_PORT
+              value: "80"
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tandoor-secrets
+                  key: secret-key
+            - name: TZ
+              value: America/Chicago
+            - name: ALLOWED_HOSTS
+              value: recipes.home.ryanmaher.dev
+            - name: CSRF_TRUSTED_ORIGINS
+              value: https://recipes.home.ryanmaher.dev
+            - name: DB_ENGINE
+              value: django.db.backends.postgresql
+            - name: POSTGRES_HOST
+              value: tandoor-db
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: djangodb
+            - name: POSTGRES_USER
+              value: djangouser
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tandoor-secrets
+                  key: postgres-password
+          ports:
+            - name: http
+              containerPort: 80
+          # Host header must match ALLOWED_HOSTS, or Django answers 400
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: recipes.home.ryanmaher.dev
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: media
+              mountPath: /opt/recipes/mediafiles
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: tandoor-media
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tandoor
+  namespace: tandoor
+spec:
+  selector:
+    app: tandoor
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tandoor
+  namespace: tandoor
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - recipes.home.ryanmaher.dev
+  rules:
+    - host: recipes.home.ryanmaher.dev
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: tandoor
+                port:
+                  name: http
